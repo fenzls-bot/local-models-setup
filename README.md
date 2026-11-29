@@ -440,3 +440,9 @@ Open a new terminal afterwards.
 | `setup/Recreate-OpenWebUI.ps1` | rebuilds the Open WebUI container correctly |
 | `setup/Install-Autostart.ps1` | the LM Studio + Ollama logon tasks (`-Uninstall` to remove) |
 | `setup/Verify-Stack.ps1` | health check; also runs itself after a reboot |
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
