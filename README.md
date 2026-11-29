@@ -1,6 +1,10 @@
 # Local models on a Windows workstation
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)](#)
+[![LM Studio](https://img.shields.io/badge/LM_Studio-local-6E56CF)](https://lmstudio.ai)
+[![Ollama](https://img.shields.io/badge/Ollama-local-000000?logo=ollama&logoColor=white)](https://ollama.com)
+[![Open WebUI](https://img.shields.io/badge/Open_WebUI-ghcr.io-1A7F64)](https://github.com/open-webui/open-webui)
 
 Local inference on this box, set up so you can ask easy questions without
 spending cloud tokens.
