@@ -5,6 +5,7 @@
 [![LM Studio](https://img.shields.io/badge/LM_Studio-local-6E56CF)](https://lmstudio.ai)
 [![Ollama](https://img.shields.io/badge/Ollama-local-000000?logo=ollama&logoColor=white)](https://ollama.com)
 [![Open WebUI](https://img.shields.io/badge/Open_WebUI-ghcr.io-1A7F64)](https://github.com/open-webui/open-webui)
+[![models](https://img.shields.io/badge/models-Qwen_2.5_%C2%B7_3.5_%C2%B7_3.8_%C2%B7_Coder-FF6A00)](#tiers)
 
 Local inference on this box, set up so you can ask easy questions without
 spending cloud tokens.
