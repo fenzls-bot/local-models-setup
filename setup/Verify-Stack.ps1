@@ -71,6 +71,44 @@ $stale = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Start
 if ($stale) { Say ("[{0}] startup folder   : stale shortcut(s) {1} - will double-launch" -f (Score $false), ($stale.Name -join ', ')) }
 else        { Say ("[{0}] startup folder   : clean (tasks own autostart)" -f (Score $true)) }
 
+# An ENABLED task whose target no longer exists throws a Windows Script Host
+# error dialog at logon. That is how a leftover OpenClaw task announced itself
+# on 2026-11-29, weeks after the app was uninstalled.
+#
+# Resolving the target properly matters: a naive `Test-Path $_.Actions.Execute`
+# reported 75 dead tasks here, all false positives - quoted paths, bare command
+# names on PATH (powershell.exe), %SystemRoot% variables, and paths relative to
+# the task's WorkingDirectory. The accurate count was zero.
+function Resolve-TaskTarget {
+  param([string]$Exec, [string]$WorkDir)
+  if ([string]::IsNullOrWhiteSpace($Exec)) { return 'OK' }
+  $e = [Environment]::ExpandEnvironmentVariables($Exec.Trim().Trim('"'))
+  if ($e -notmatch '[\\/]' -and (Get-Command $e -ErrorAction SilentlyContinue)) { return 'OK' }
+  if (Test-Path -LiteralPath $e -ErrorAction SilentlyContinue) { return 'OK' }
+  if ($WorkDir) {
+    $w = [Environment]::ExpandEnvironmentVariables($WorkDir.Trim().Trim('"'))
+    if (Test-Path -LiteralPath (Join-Path $w $e) -ErrorAction SilentlyContinue) { return 'OK' }
+  }
+  return $e   # genuinely missing
+}
+
+$ghosts = @()
+foreach ($t in (Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+  if ($t.TaskPath -like '\Microsoft\*') { continue }   # OS-managed, not ours to judge
+  if ($t.State -eq 'Disabled') { continue }            # cannot fire, cannot pop a dialog
+  foreach ($a in $t.Actions) {
+    if ($a.CimClass.CimClassName -ne 'MSFT_TaskExecAction') { continue }
+    $r = Resolve-TaskTarget $a.Execute $a.WorkingDirectory
+    if ($r -ne 'OK') { $ghosts += "$($t.TaskPath)$($t.TaskName) -> $r" }
+  }
+}
+if ($ghosts) {
+  Say ("[{0}] ghost tasks      : {1} enabled task(s) point at a missing file" -f (Score $false), $ghosts.Count)
+  $ghosts | ForEach-Object { Say "                      - $_" }
+} else {
+  Say ("[{0}] ghost tasks      : none (no enabled task targets a missing file)" -f (Score $true))
+}
+
 # --- 2. LM Studio ---
 $lm = WaitFor 'LM Studio' 'http://127.0.0.1:1234/v1/models' $budget
 if ($lm.ok) {

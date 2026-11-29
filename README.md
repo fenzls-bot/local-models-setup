@@ -405,9 +405,10 @@ leaves its config alone.
 .\setup\Verify-Stack.ps1            # wait up to 6 min for services (post-reboot)
 ```
 
-Checks the autostart task, all three services, that the 16384 context setting
-survived, that the chat data is intact, and finishes with a real end-to-end
-question to a local model. Writes a report to
+Checks the autostart tasks, all three services, that the 16384 context setting
+survived, that the chat data is intact, that no **ghost task** is left pointing
+at a deleted file, and finishes with a real end-to-end question to a local
+model. Writes a report to
 `%USERPROFILE%\local-models-health.txt` and exits non-zero on any failure.
 
 Run it by hand after a reboot, or any time something feels off.
@@ -423,6 +424,34 @@ Register-ScheduledTask -TaskName "LM Studio Stack Verify (post-reboot)" -Trigger
   -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument `
     "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\setup\Verify-Stack.ps1`" -WaitMinutes 8")
 ```
+
+---
+
+
+### Ghost tasks
+
+An *enabled* scheduled task whose target no longer exists throws a Windows
+Script Host dialog at logon. That is how a leftover OpenClaw task announced
+itself here weeks after the app was uninstalled.
+
+Resolving the target properly is the whole trick. A naive
+`Test-Path $_.Actions.Execute` reported **75** dead tasks on this machine, every
+one a false positive:
+
+| Cause | Example |
+|---|---|
+| quotes not stripped | `"C:\Program Files\AMD\...\cncmd.exe"` |
+| bare name on PATH | `powershell.exe` |
+| unexpanded variables | `%SystemRoot%\...` |
+| relative to `WorkingDirectory` | — |
+
+The accurate count was **0**. The check strips quotes, expands environment
+variables, resolves bare names through `PATH`, and falls back to the task's
+working directory. It skips `\Microsoft\*` (OS-managed) and disabled tasks,
+which cannot fire.
+
+Validated by planting a task pointing at a missing file, confirming it is
+caught and named, disabling it to confirm it is then ignored, and removing it.
 
 ---
 
