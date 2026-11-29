@@ -369,11 +369,18 @@ survived, that the chat data is intact, and finishes with a real end-to-end
 question to a local model. Writes a report to
 `%USERPROFILE%\local-models-health.txt` and exits non-zero on any failure.
 
-A second scheduled task, **"LM Studio Stack Verify (post-reboot)"**, runs it
-90 s after logon so a reboot verifies itself. Delete it once you're satisfied:
+Run it by hand after a reboot, or any time something feels off.
+
+It was briefly wired to a logon task that ran it automatically; that task did
+its job on the 2026-11-29 reboot (9/9) and has been removed. To arm it again
+temporarily:
 
 ```powershell
-Unregister-ScheduledTask -TaskName "LM Studio Stack Verify (post-reboot)" -Confirm:$false
+$t = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$t.Delay = 'PT90S'
+Register-ScheduledTask -TaskName "LM Studio Stack Verify (post-reboot)" -Trigger $t `
+  -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument `
+    "-NoProfile -ExecutionPolicy Bypass -File `"$PWD\setup\Verify-Stack.ps1`" -WaitMinutes 8")
 ```
 
 ---
