@@ -339,6 +339,27 @@ service's window and leaves its config alone.
 
 ---
 
+## Verifying the stack
+
+```powershell
+.\setup\Verify-Stack.ps1 -NoWait    # check right now
+.\setup\Verify-Stack.ps1            # wait up to 6 min for services (post-reboot)
+```
+
+Checks the autostart task, all three services, that the 16384 context setting
+survived, that the chat data is intact, and finishes with a real end-to-end
+question to a local model. Writes a report to
+`%USERPROFILE%\local-models-health.txt` and exits non-zero on any failure.
+
+A second scheduled task, **"LM Studio Stack Verify (post-reboot)"**, runs it
+90 s after logon so a reboot verifies itself. Delete it once you're satisfied:
+
+```powershell
+Unregister-ScheduledTask -TaskName "LM Studio Stack Verify (post-reboot)" -Confirm:$false
+```
+
+---
+
 ## Install / uninstall the commands
 
 ```powershell
@@ -359,3 +380,4 @@ Open a new terminal afterwards.
 | `Install.ps1` | wires both into your PowerShell profile (idempotent) |
 | `setup/Recreate-OpenWebUI.ps1` | rebuilds the Open WebUI container correctly |
 | `setup/Install-LMStudioAutostart.ps1` | the LM Studio logon task (`-Uninstall` to remove) |
+| `setup/Verify-Stack.ps1` | health check; also runs itself after a reboot |
