@@ -47,6 +47,14 @@ param(
   [string]$LmStudioUrl = 'http://host.docker.internal:1234/v1',
   [string]$OllamaUrl   = 'http://host.docker.internal:11434',
 
+  # Without a default, Open WebUI picks whichever model the backend returns
+  # first - which is how a 71 GB model that cannot load became the default.
+  [string]$DefaultModel = 'qwen3.5:4b',
+
+  # Allowlist of LM Studio models exposed in the picker. Empty = expose all.
+  # Excludes qwen2.5-14b-instruct-1m, which fails to JIT-load (1M context).
+  [string[]]$LmStudioModels = @('qwen/qwen3.8-27b', 'qwen/qwen3-coder-30b'),
+
   # Skip the pre-flight backup of $Volume (not recommended).
   [switch]$NoBackup,
 
@@ -137,6 +145,10 @@ if (-not $healthy) {
 Write-Host '  repairing persisted backend URLs in the database...' -ForegroundColor DarkGray
 $null = Invoke-Docker @('stop', $Name)
 
+$modelIdsJson = ($LmStudioModels | ConvertTo-Json -Compress)
+if ($LmStudioModels.Count -eq 1) { $modelIdsJson = "[$modelIdsJson]" }   # PS unwraps single-element arrays
+if ($LmStudioModels.Count -eq 0) { $modelIdsJson = '[]' }
+
 $py = @"
 import sqlite3, json
 c = sqlite3.connect('/data/webui.db')
@@ -148,6 +160,9 @@ setk('openai.api_base_urls', ['$LmStudioUrl'])
 setk('openai.api_keys', ['lm-studio'])
 setk('ollama.enable', True)
 setk('ollama.base_urls', ['$OllamaUrl'])
+setk('ui.default_models', '$DefaultModel')
+setk('openai.api_configs', {'0': {'enable': True, 'prefix_id': '', 'tags': [],
+                                  'model_ids': $modelIdsJson}})
 c.commit()
 for k, v in c.execute("select key, value from config where key like 'openai.api_base%' or key like 'ollama.base%'"):
     print('   ', k, '=', v)

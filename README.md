@@ -109,9 +109,11 @@ context length to 16384 so JIT uses that instead of 1M.
 
 ## Also worth knowing
 
-- **`nvidia/nemotron-3.5-super-vl` (71.84 GB) cannot run on this machine.** It
-  exceeds the 64 GB of total RAM. It's 61% of the 117 GB of models on disk —
-  worth deleting unless you're keeping it for another box.
+- **`nvidia/nemotron-3.5-super-vl` was deleted on 2026-11-29** (66.9 GiB). At
+  71.84 GB it exceeded the 64 GB of total RAM and could never load here. Models
+  on disk went from 117 GB to 45.5 GB. Re-downloadable from the LM Studio hub
+  (`lmstudio-community/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-GGUF`) if it's
+  ever wanted on different hardware.
 - LM Studio models auto-unload after **30 min idle** (`-IdleTtl`), so a 19 GB
   model doesn't squat in RAM. Check with `lms ps`, free with `lms unload --all`.
 - Throughput on the iGPU is roughly **17 tok/s** on the 14B via Vulkan.
@@ -209,6 +211,42 @@ Restore one with:
 docker run --rm -v open-webui:/data -v %USERPROFILE%\Backups:/b alpine `
   sh -c "rm -rf /data/* && tar xzf /b/<file>.tar.gz -C /data"
 ```
+
+---
+
+## Model picker in Open WebUI
+
+Open WebUI had **no default model** (`ui.default_models` was `null`), so it fell
+back to whichever model LM Studio returned first — `nvidia/nemotron-3.5-super-vl`,
+a model that could not load at all. Both clients showed it, and the first message
+would have hung.
+
+Two config values fix it, both in the database (not environment — see the
+PersistentConfig note above):
+
+| Key | Value |
+|---|---|
+| `ui.default_models` | `qwen3.5:4b` |
+| `openai.api_configs` `model_ids` | `["qwen/qwen3.8-27b", "qwen/qwen3-coder-30b"]` |
+
+`model_ids` is an allowlist — when non-empty, only those LM Studio models are
+exposed (`routers/openai.py`). Everything in the picker now actually works:
+
+| Model | Backend | Note |
+|---|---|---|
+| **qwen3.5:4b** (default) | Ollama | ~1-2 s, the easy-question model |
+| qwen3.8:latest | Ollama | 17 GB |
+| qwen/qwen3.8-27b | LM Studio | JIT load verified |
+| qwen/qwen3-coder-30b | LM Studio | JIT load verified |
+
+Deliberately **not** exposed: `qwen2.5-14b-instruct-1m`, because it fails to
+JIT-load (the 1M-context KV cache problem above). `ask -t mid` still reaches it
+from the CLI, which pre-loads it with a bounded context. To put it in the
+browser picker, first set its default context to 16384 in LM Studio
+(My Models), then add its id back to `model_ids`.
+
+Change either value from Admin Settings in the UI, or re-run the recreate
+script, which preserves them.
 
 ---
 
