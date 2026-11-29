@@ -1,5 +1,7 @@
 # Local models on a Windows workstation
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Local inference on this box, set up so you can ask easy questions without
 spending cloud tokens.
 
