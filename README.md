@@ -249,7 +249,7 @@ because the migration is one-way. They land in `%USERPROFILE%\Backups\` as
 Restore one with:
 
 ```powershell
-docker run --rm -v open-webui:/data -v %USERPROFILE%\Backups:/b alpine `
+docker run --rm -v open-webui:/data -v $env:USERPROFILE\Backups:/b alpine `
   sh -c "rm -rf /data/* && tar xzf /b/<file>.tar.gz -C /data"
 ```
 

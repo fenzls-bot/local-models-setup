@@ -9,7 +9,7 @@
 .EXAMPLE
   .\Verify-Stack.ps1
 .EXAMPLE
-  .\Verify-Stack.ps1 -WaitMinutes 6 -ReportPath %USERPROFILE%\local-models-health.txt
+  .\Verify-Stack.ps1 -WaitMinutes 6 -ReportPath $env:USERPROFILE\local-models-health.txt
 #>
 [CmdletBinding()]
 param(

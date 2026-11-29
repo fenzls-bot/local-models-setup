@@ -32,7 +32,7 @@
 param(
   [string]$LmStudioExe = 'C:\Program Files\LM Studio\LM Studio.exe',
   [string]$OllamaExe   = "$env:LOCALAPPDATA\Programs\Ollama\ollama app.exe",
-  [string]$BackupDir   = '%USERPROFILE%\Backups',
+  [string]$BackupDir   = "$env:USERPROFILE\Backups",
   [switch]$Uninstall
 )
 

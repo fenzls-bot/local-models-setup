@@ -62,7 +62,7 @@ param(
   # Skip the pre-flight backup of $Volume (not recommended).
   [switch]$NoBackup,
 
-  [string]$BackupDir = '%USERPROFILE%\Backups'
+  [string]$BackupDir = "$env:USERPROFILE\Backups"
 )
 
 $ErrorActionPreference = 'Stop'
