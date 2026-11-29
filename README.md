@@ -120,49 +120,95 @@ context length to 16384 so JIT uses that instead of 1M.
 
 ## Open WebUI
 
-Rebuilt on 2026-11-29. The previous container had three faults:
+Rebuilt on 2026-11-29. The previous container had **four** faults:
 
 | Fault | Was | Now |
 |---|---|---|
+| **Image lineage** | `openwebui/open-webui` (Docker Hub) | `ghcr.io/open-webui/open-webui` (official) |
 | Port mapping | `3000 -> 8089`, but the app listens on **8080** — unreachable | `3838 -> 8080` |
-| Storage | no volume; all data in the container layer, lost on recreate | named volume `open-webui-data` |
+| Data volume | no volume; empty DB in the container layer | named volume `open-webui` (the real data) |
 | Restart policy | `no` — died whenever Docker Desktop restarted | `unless-stopped` |
 
-Also: `OPENAI_API_BASE_URL` is a *PersistentConfig* value in Open WebUI. Once
-it's in the database the environment variable is **ignored**, so it was still
-pointing at `api.openai.com` and LM Studio never appeared. It's now set in the
-database to `http://host.docker.internal:1234/v1`.
+### The image trap — the one that caused everything else
+
+`openwebui/open-webui` on **Docker Hub** is a *different lineage* from
+`ghcr.io/open-webui/open-webui` on **ghcr.io**, with a different Alembic
+migration history. Point the Docker Hub image at a database written by the
+official one and it crash-loops on startup:
+
+```
+alembic.util.exc.CommandError: Can't locate revision identified by '9f6c2a8d1b43'
+```
+
+The container history on this box split perfectly along that line:
+
+| Container | Image | Outcome |
+|---|---|---|
+| `open-webui-prev-v0.12.3` | **ghcr.io** | worked, held the real data |
+| `open-webui-v0.11.4` | **ghcr.io** | worked, held the real data |
+| `open-webui-old-port3000` | Docker Hub | broken |
+| `open-webui-broken-0923` | Docker Hub | broken |
+| `open-webui-broken-portmap-*` | Docker Hub | broken |
+
+**Always use the `ghcr.io` image.** The recreate script defaults to it and warns
+if you override it with anything else. The Docker Hub image has been removed
+from this machine so it can't be grabbed by accident.
+
+### Where the real data lives
+
+The account and chat history are in the named volume **`open-webui`**. The
+broken containers had *no volume at all* and held empty databases (0 users,
+0 chats) — they look like data but are not. Never seed a new container from
+them.
+
+Moving to the official image runs a one-way schema migration
+(`9f6c2a8d1b43` -> `5e7a2c9d4b13`) that normalizes chat content out of the
+`chat.chat` JSON blob into a `chat_message` table. Verified across it:
+
+| | Before | After |
+|---|---|---|
+| users | 1 | 1 |
+| chats | 15 | 15 |
+| messages | 52 | 52 |
+
+The `chat.chat` JSON column shrinks from ~201 KB to ~2.6 KB in the process.
+That is expected — the content moved to `chat_message`, it was not lost.
 
 ### Why port 3838 and not 3000
 
 This machine runs node and dev servers that routinely claim **3000**, so it's a
-standing collision risk. The container history on this box shows the same
-conclusion was already reached once: the working containers
-(`open-webui-prev-v0.12.3`, `open-webui-v0.11.4`) both ran on **3838**, and
-there's a stale container literally named `open-webui-old-port3000` marking the
-move away from it. Only the broken container was on 3000.
+standing collision risk. The container history shows the same conclusion was
+already reached once: the working containers both ran on **3838**, and the
+stale `open-webui-old-port3000` marked the move away from it. 3838 was
+bind-tested free and is not inside any Windows reserved port range.
 
-3838 was bind-tested free and is not inside any Windows reserved port range.
-Port 3000 is now released.
-
-Recreate it with:
+### Recreating it
 
 ```powershell
-.\setup\Recreate-OpenWebUI.ps1              # defaults to 3838
-.\setup\Recreate-OpenWebUI.ps1 -Port 8089   # or pick another
+.\setup\Recreate-OpenWebUI.ps1                 # ghcr.io image, volume open-webui, port 3838
+.\setup\Recreate-OpenWebUI.ps1 -Port 8089      # different port
+.\setup\Recreate-OpenWebUI.ps1 -NoBackup       # skip the pre-flight backup
 ```
 
-The old container is kept as `open-webui-broken-portmap-20261129` until you're
-happy; delete it and the other stale ones with:
+It backs up the volume, pulls the image, recreates the container, waits for the
+schema migration, repairs the persisted backend URLs, and prints the surviving
+user and chat counts so you can see nothing was lost.
+
+Log in with your existing account (`your-admin@example.com`) — it came across with
+the data.
+
+### Backups
+
+The recreate script takes a pre-flight tarball of the volume before every run,
+because the migration is one-way. They land in `%USERPROFILE%\Backups\` as
+`open-webui-<timestamp>.tar.gz`.
+
+Restore one with:
 
 ```powershell
-docker rm open-webui-broken-portmap-20261129 open-webui-prev-v0.12.3 `
-          open-webui-v0.11.4 open-webui-old-port3000 open-webui-broken-0923
+docker run --rm -v open-webui:/data -v %USERPROFILE%\Backups:/b alpine `
+  sh -c "rm -rf /data/* && tar xzf /b/<file>.tar.gz -C /data"
 ```
-
-There were **no user accounts** in the old database, so the first visit to
-http://localhost:3838 will ask you to create one. The first account created
-becomes the admin.
 
 ---
 
