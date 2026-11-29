@@ -1,0 +1,43 @@
+# --- secrets -----------------------------------------------------------------
+# This repo is public. Nothing key-shaped should ever reach it. Honcho's
+# config.json on this machine holds a live API key; keep that class of file out
+# by default rather than relying on remembering.
+config.json
+*.key
+*.pem
+*.token
+.env
+.env.*
+secrets.json
+credentials.json
+
+# --- output the scripts in this repo produce ---------------------------------
+# Verify-Stack.ps1 writes its report to %USERPROFILE% by default, but
+# -ReportPath can point anywhere, including here.
+local-models-health.txt
+
+# Recreate-OpenWebUI.ps1 tars the Open WebUI volume before each run. Those are
+# ~1 GB each and would be a painful accidental commit.
+*.tar.gz
+*.tgz
+Backups/
+
+# --- logs and scratch --------------------------------------------------------
+*.log
+*.tmp
+*.tmp.*
+*.bak
+*.bak-*
+
+# --- Windows -----------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# --- editors -----------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*~
