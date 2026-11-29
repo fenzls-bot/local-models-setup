@@ -46,14 +46,30 @@ Say "local-models stack health - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 Say ("uptime: {0:N1} min since boot" -f ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalMinutes)
 Say ('=' * 64)
 
-# --- 1. LM Studio autostart task ---
-$t = Get-ScheduledTask -TaskName 'LM Studio Local Server' -ErrorAction SilentlyContinue
-if ($t) {
-  $i = Get-ScheduledTaskInfo -TaskName 'LM Studio Local Server'
-  Say ("[{0}] autostart task   : state={1} lastRun={2} result={3}" -f (Score ($i.LastTaskResult -eq 0)), $t.State, $i.LastRunTime, $i.LastTaskResult)
-} else {
-  Say ("[{0}] autostart task   : NOT REGISTERED" -f (Score $false))
+# --- 1. autostart tasks ---
+# Both services start from scheduled tasks, not the Startup folder: after the
+# 2026-11-29 reboot Ollama's Startup shortcut took 12.2 min to fire while the
+# LM Studio task managed 2.5 min.
+foreach ($tn in 'LM Studio Local Server', 'Ollama Server') {
+  $t = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
+  $label = ($tn -replace ' Local Server| Server', '')
+  if ($t) {
+    $i = Get-ScheduledTaskInfo -TaskName $tn
+    # 267009 = 0x41301 = SCHED_S_TASK_RUNNING. These tasks launch long-lived
+    # apps, so "still running" is the healthy steady state, NOT a failure.
+    $taskOk = $i.LastTaskResult -in @(0, 267009)
+    $note   = if ($i.LastTaskResult -eq 267009) { ' (running, expected)' } else { '' }
+    Say ("[{0}] task {1,-11}: state={2} lastRun={3} result={4}{5}" -f (Score $taskOk), $label, $t.State, $i.LastRunTime, $i.LastTaskResult, $note)
+  } else {
+    Say ("[{0}] task {1,-11}: NOT REGISTERED" -f (Score $false), $label)
+  }
 }
+
+# A leftover Startup-folder shortcut would double-launch at logon.
+$stale = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup" -ErrorAction SilentlyContinue |
+         Where-Object { $_.Name -match 'Ollama|LM.?Studio' }
+if ($stale) { Say ("[{0}] startup folder   : stale shortcut(s) {1} - will double-launch" -f (Score $false), ($stale.Name -join ', ')) }
+else        { Say ("[{0}] startup folder   : clean (tasks own autostart)" -f (Score $true)) }
 
 # --- 2. LM Studio ---
 $lm = WaitFor 'LM Studio' 'http://127.0.0.1:1234/v1/models' $budget

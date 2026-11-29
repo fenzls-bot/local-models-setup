@@ -25,7 +25,7 @@ Browser chat UI: **http://localhost:3838**
 
 | Service | Endpoint | Autostart | Purpose |
 |---|---|---|---|
-| Ollama | `http://127.0.0.1:11434` | Startup folder | fast small model |
+| Ollama | `http://127.0.0.1:11434` | scheduled task (see Autostart) | fast small model |
 | LM Studio | `http://127.0.0.1:1234/v1` | scheduled task (see Autostart) | bigger models |
 | Open WebUI | `http://localhost:3838` | Docker `--restart unless-stopped` | browser chat UI |
 
@@ -291,51 +291,69 @@ script, which preserves them.
 
 ## Autostart
 
-| Service | Mechanism |
-|---|---|
-| Ollama | `Ollama.lnk` in the Startup folder |
-| LM Studio | **Scheduled Task "LM Studio Local Server"** (see below) |
-| Open WebUI | Docker `--restart unless-stopped` |
-
-### Why LM Studio uses a scheduled task and not the Run key
-
-LM Studio ships a setting, **Settings (Ctrl + ,) → "Start local LLM service on
-login"** (*"When enabled, the LM Studio Local LLM Service will be launched on
-startup"*). While that setting is **off**, LM Studio does not merely ignore
-autostart — it **actively deletes its own login entry**. From its bundle:
-
-```js
-dataSignal.filter(x => x.enableLocalService).subscribe(v => this.syncStartupItem(v))
-// 'LoginItemSync': !enableLocalService ? <remove startup item> : <sync it>
-```
-
-So any `HKCU\...\Run` entry written by hand gets stripped again, and the server
-quietly stops starting at login. A scheduled task is outside that sync loop, so
-LM Studio cannot remove it.
+Both services start from **logon scheduled tasks**, not the Startup folder or
+the registry. Install or reverse with:
 
 ```powershell
-Get-ScheduledTask -TaskName "LM Studio Local Server"
-Get-ScheduledTaskInfo -TaskName "LM Studio Local Server"   # LastTaskResult 0 = ok
+.\setup\Install-Autostart.ps1
+.\setup\Install-Autostart.ps1 -Uninstall
 ```
 
-Action: `"C:\Program Files\LM Studio\LM Studio.exe" --run-as-service`, at logon,
-interactive, no execution time limit, runs on battery.
+| Service | Mechanism |
+|---|---|
+| LM Studio | Task **"LM Studio Local Server"** → `LM Studio.exe --run-as-service` |
+| Ollama | Task **"Ollama Server"** → `ollama app.exe` |
+| Open WebUI | Docker `--restart unless-stopped` |
 
-The `Run` entry was removed deliberately — with both in place LM Studio launches
-twice at logon, and the second launch pops a window instead of staying headless.
+Measured on the 2026-11-29 reboot (boot 13:23:14):
 
-**If you ever tick "Start local LLM service on login"**, delete this task or
-you'll get that double launch:
+| | Up at | After boot |
+|---|---|---|
+| LM Studio (scheduled task) | 13:25:50 | **2.5 min** |
+| Ollama (Startup folder, since replaced) | 13:35:27 | **12.2 min** |
+
+Ollama is now on a task too: killed and restarted via the task it came back in
+**5.1 s**. That 12-minute window mattered because `ask` defaults to the Ollama
+tier, so the main command failed after every login until it caught up.
+
+### Why not the Run key (LM Studio)
+
+LM Studio has a setting, **Settings (Ctrl + ,) → "Start local LLM service on
+login"** — in App Settings, *not* the Server Settings popover on the Model
+Server page, which is a different dialog. While that setting is **off**,
+LM Studio doesn't merely ignore autostart, it **actively deletes** its own
+login entry:
+
+```js
+'LoginItemSync': !enableLocalService ? <remove startup item> : <sync it>
+```
+
+So a hand-written `HKCU\...\Run` entry gets stripped on the next launch and the
+server quietly stops starting. A scheduled task is outside that sync loop.
+
+The Run entry and Ollama's `Ollama.lnk` were both removed deliberately — with
+either still in place the service launches twice at logon, and LM Studio's
+second launch pops a window instead of staying headless. `Ollama.lnk` was moved
+to `%USERPROFILE%\Backups\`, not deleted.
+
+**If you ever tick that LM Studio setting**, drop its task or the double launch
+returns:
 
 ```powershell
 Unregister-ScheduledTask -TaskName "LM Studio Local Server" -Confirm:$false
 ```
 
+### Reading task results
+
+`LastTaskResult` of **267009** (`0x41301`, `SCHED_S_TASK_RUNNING`) is **not an
+error** — it means the task is still running, which is the correct steady state
+for a task that launches a long-lived app. Only `0` and `267009` are healthy.
+
 ### Don't launch LM Studio from the Start menu
 
-Launching a fresh instance makes LM Studio rewrite its startup config. Open the
-window from the **system tray** instead, which just reveals the running
-service's window and leaves its config alone.
+A fresh launch makes LM Studio rewrite its startup config. Open the window from
+the **system tray** instead, which reveals the running service's window and
+leaves its config alone.
 
 ---
 
@@ -379,5 +397,5 @@ Open a new terminal afterwards.
 | `status.ps1` | the `localmodels-status` command |
 | `Install.ps1` | wires both into your PowerShell profile (idempotent) |
 | `setup/Recreate-OpenWebUI.ps1` | rebuilds the Open WebUI container correctly |
-| `setup/Install-LMStudioAutostart.ps1` | the LM Studio logon task (`-Uninstall` to remove) |
+| `setup/Install-Autostart.ps1` | the LM Studio + Ollama logon tasks (`-Uninstall` to remove) |
 | `setup/Verify-Stack.ps1` | health check; also runs itself after a reboot |
