@@ -1,10 +1,10 @@
-﻿# Local models on a Windows workstation
+# Local models on a Windows workstation
 
 Local inference on this box, set up so you can ask easy questions without
 spending cloud tokens.
 
 **Hardware:** AMD Ryzen AI MAX+ 395 (Strix Halo), Radeon 8060S iGPU, 64 GB
-unified RAM. No CUDA â€” LM Studio runs the **Vulkan** llama.cpp runtime.
+unified RAM. No CUDA — LM Studio runs the **Vulkan** llama.cpp runtime.
 
 ---
 
@@ -64,7 +64,7 @@ ask -ListTiers
 
 ## Two traps worth knowing about
 
-These both cost real time to find. They're handled in `ask.ps1` â€” this is
+These both cost real time to find. They're handled in `ask.ps1` — this is
 recorded so nobody rediscovers them.
 
 ### 1. The fast model returns an empty answer unless thinking is off
@@ -80,7 +80,7 @@ its whole token budget thinking and returns **empty content**:
 So `ask` uses Ollama's **native** `/api/chat` with `think: false`, not the
 OpenAI-compatible route. Same answer, 13x faster. `-Think` turns it back on.
 
-### 2. The 1M-context model couldn't JIT-load â€” fixed 2026-11-29
+### 2. The 1M-context model couldn't JIT-load — fixed 2026-11-29
 
 `qwen2.5-14b-instruct-1m` has a 1,048,576-token native context. LM Studio's
 global `defaultContextLength` was `{"type": "max"}`, so a JIT load asked for a
@@ -90,36 +90,61 @@ KV cache that big and died:
 failed to allocate buffer for kv cache
 ```
 
-The fix is one field, `~/.lmstudio/settings.json`:
-
-```jsonc
-"defaultContextLength": { "type": "custom", "value": 8192 }   // was "max"
-```
-
-The app's own logic is `type === "max" ? model.contextLength : Math.min(...)`,
-so **any** non-`max` type bounds the request. Verified afterwards â€” all three
-LM Studio models JIT-load cold, no pre-loading:
+Now set to `{"type": "custom", "value": 16384}`. The app's own logic is
+`type === "max" ? model.contextLength : Math.min(...)`, so **any** non-`max`
+type bounds the request. Verified by unloading everything and JIT-loading cold:
 
 | Model | Cold JIT | Context |
 |---|---|---|
-| qwen2.5-14b-instruct-1m | 5.8 s | 8192 |
-| qwen/qwen3-coder-30b | 16.4 s | manifest default |
-| qwen/qwen3.8-27b | 23.6 s | 65536 |
+| qwen2.5-14b-instruct-1m | 8.5 s | **16384** |
+| qwen/qwen3-coder-30b | 16.2 s | manifest default |
+| qwen/qwen3.8-27b | 21.6 s | 65536 |
 
-Hub models (`qwen/â€¦`) carry their own context in their manifest and are
-unaffected; the plain HuggingFace GGUF falls back to this global default.
+Hub models (`qwen/…`) carry their own context in their manifest and are
+unaffected; the plain HuggingFace GGUF uses this global default.
 
-**Two gotchas if you edit this again:**
+#### The per-model Load panel is a different setting — ignore it
 
-- LM Studio rejects unknown values. Writing `"fixed"` silently normalises to
-  `"custom"`. `"max"` and `"custom"` are the valid types.
-- Only `type` persists through a settings.json edit. `value` is held in the
-  Electron store (`%APPDATA%\LM Studio\Local Storage`) and gets rewritten to
-  8192 on launch, so **to change the number, use the LM Studio Settings UI**,
-  not the file. Edit the file with the app stopped, or it overwrites you.
+LM Studio's **My Models → <model> → Load** tab has its own *Context Length*
+field. It can read 8192 while the global default is 16384, which looks like the
+change didn't apply. It did. That panel configures **manual loads from LM
+Studio's own chat UI**; it does not drive API or JIT loads.
 
-`ask` doesn't depend on any of this â€” it loads LM Studio models explicitly with
-`--context-length 16384`, so the CLI gets 16384 regardless of the global value.
+Proven directly: with the panel showing 8192 and the global at 16384, a JIT
+load through `/v1/chat/completions` came up at **16384**. Change it there only
+if you also want LM Studio's built-in chat to use 16384.
+
+#### Gotchas if you change the global again
+
+- Set it in the app: **Ctrl + ,**. Editing `settings.json` only makes `type`
+  stick — `value` lives in the Electron store
+  (`%APPDATA%\LM Studio\Local Storage`) and is rewritten on launch.
+- LM Studio normalises unknown values: writing `"fixed"` becomes `"custom"`.
+  Valid types are `"max"` and `"custom"`.
+- **Never force-kill LM Studio after changing a setting.** Electron hadn't
+  flushed the value to disk, and `Stop-Process -Force` silently discarded it.
+- Open the window from the **system tray**, not by launching the app fresh. A
+  fresh launch rewrites its startup config — see the autostart note below.
+
+`ask` doesn't depend on any of this — it passes `--context-length 16384` on
+every LM Studio load, so the CLI is fixed regardless of the global value.
+
+#### Loading guardrails
+
+Set to `high`. Measured: all three models still JIT-load, and the 30B at 131k
+context (24.47 GiB) is allowed, so `high` costs nothing here. It also prices
+the KV cache, which is the thing that broke this model:
+
+```
+14b @ 1,048,576 ctx → 136.22 GiB → "will fail to load based on your guardrails"
+14b @    16,384 ctx →  10.63 GiB → "may be loaded"
+```
+
+Price any combination without loading it:
+
+```powershell
+lms load <model> --context-length <n> --estimate-only
+```
 
 ---
 
@@ -143,11 +168,11 @@ Rebuilt on 2026-11-29. The previous container had **four** faults:
 | Fault | Was | Now |
 |---|---|---|
 | **Image lineage** | `openwebui/open-webui` (Docker Hub) | `ghcr.io/open-webui/open-webui` (official) |
-| Port mapping | `3000 -> 8089`, but the app listens on **8080** â€” unreachable | `3838 -> 8080` |
+| Port mapping | `3000 -> 8089`, but the app listens on **8080** — unreachable | `3838 -> 8080` |
 | Data volume | no volume; empty DB in the container layer | named volume `open-webui` (the real data) |
-| Restart policy | `no` â€” died whenever Docker Desktop restarted | `unless-stopped` |
+| Restart policy | `no` — died whenever Docker Desktop restarted | `unless-stopped` |
 
-### The image trap â€” the one that caused everything else
+### The image trap — the one that caused everything else
 
 `openwebui/open-webui` on **Docker Hub** is a *different lineage* from
 `ghcr.io/open-webui/open-webui` on **ghcr.io**, with a different Alembic
@@ -176,7 +201,7 @@ from this machine so it can't be grabbed by accident.
 
 The account and chat history are in the named volume **`open-webui`**. The
 broken containers had *no volume at all* and held empty databases (0 users,
-0 chats) â€” they look like data but are not. Never seed a new container from
+0 chats) — they look like data but are not. Never seed a new container from
 them.
 
 Moving to the official image runs a one-way schema migration
@@ -190,7 +215,7 @@ Moving to the official image runs a one-way schema migration
 | messages | 52 | 52 |
 
 The `chat.chat` JSON column shrinks from ~201 KB to ~2.6 KB in the process.
-That is expected â€” the content moved to `chat_message`, it was not lost.
+That is expected — the content moved to `chat_message`, it was not lost.
 
 ### Why port 3838 and not 3000
 
@@ -212,7 +237,7 @@ It backs up the volume, pulls the image, recreates the container, waits for the
 schema migration, repairs the persisted backend URLs, and prints the surviving
 user and chat counts so you can see nothing was lost.
 
-Log in with your existing account (`your-admin@example.com`) â€” it came across with
+Log in with your existing account (`your-admin@example.com`) — it came across with
 the data.
 
 ### Backups
@@ -233,11 +258,11 @@ docker run --rm -v open-webui:/data -v %USERPROFILE%\Backups:/b alpine `
 ## Model picker in Open WebUI
 
 Open WebUI had **no default model** (`ui.default_models` was `null`), so it fell
-back to whichever model LM Studio returned first â€” `nvidia/nemotron-3.5-super-vl`,
+back to whichever model LM Studio returned first — `nvidia/nemotron-3.5-super-vl`,
 a model that could not load at all. Both clients showed it, and the first message
 would have hung.
 
-Two config values fix it, both in the database (not environment â€” see the
+Two config values fix it, both in the database (not environment — see the
 PersistentConfig note above):
 
 | Key | Value |
@@ -245,7 +270,7 @@ PersistentConfig note above):
 | `ui.default_models` | `qwen3.5:4b` |
 | `openai.api_configs` `model_ids` | `["qwen/qwen3.8-27b", "qwen/qwen3-coder-30b", "qwen2.5-14b-instruct-1m"]` |
 
-`model_ids` is an allowlist â€” when non-empty, only those LM Studio models are
+`model_ids` is an allowlist — when non-empty, only those LM Studio models are
 exposed (`routers/openai.py`). Everything in the picker now actually works:
 
 | Model | Backend | Note |
