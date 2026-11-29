@@ -25,8 +25,8 @@ Browser chat UI: **http://localhost:3838**
 
 | Service | Endpoint | Autostart | Purpose |
 |---|---|---|---|
-| Ollama | `http://127.0.0.1:11434` | Startup folder (`Ollama.lnk`) | fast small model |
-| LM Studio | `http://127.0.0.1:1234/v1` | HKCU Run, `--run-as-service` | bigger models |
+| Ollama | `http://127.0.0.1:11434` | Startup folder | fast small model |
+| LM Studio | `http://127.0.0.1:1234/v1` | scheduled task (see Autostart) | bigger models |
 | Open WebUI | `http://localhost:3838` | Docker `--restart unless-stopped` | browser chat UI |
 
 All three come back on their own after a reboot.
@@ -289,6 +289,56 @@ script, which preserves them.
 
 ---
 
+## Autostart
+
+| Service | Mechanism |
+|---|---|
+| Ollama | `Ollama.lnk` in the Startup folder |
+| LM Studio | **Scheduled Task "LM Studio Local Server"** (see below) |
+| Open WebUI | Docker `--restart unless-stopped` |
+
+### Why LM Studio uses a scheduled task and not the Run key
+
+LM Studio ships a setting, **Settings (Ctrl + ,) → "Start local LLM service on
+login"** (*"When enabled, the LM Studio Local LLM Service will be launched on
+startup"*). While that setting is **off**, LM Studio does not merely ignore
+autostart — it **actively deletes its own login entry**. From its bundle:
+
+```js
+dataSignal.filter(x => x.enableLocalService).subscribe(v => this.syncStartupItem(v))
+// 'LoginItemSync': !enableLocalService ? <remove startup item> : <sync it>
+```
+
+So any `HKCU\...\Run` entry written by hand gets stripped again, and the server
+quietly stops starting at login. A scheduled task is outside that sync loop, so
+LM Studio cannot remove it.
+
+```powershell
+Get-ScheduledTask -TaskName "LM Studio Local Server"
+Get-ScheduledTaskInfo -TaskName "LM Studio Local Server"   # LastTaskResult 0 = ok
+```
+
+Action: `"C:\Program Files\LM Studio\LM Studio.exe" --run-as-service`, at logon,
+interactive, no execution time limit, runs on battery.
+
+The `Run` entry was removed deliberately — with both in place LM Studio launches
+twice at logon, and the second launch pops a window instead of staying headless.
+
+**If you ever tick "Start local LLM service on login"**, delete this task or
+you'll get that double launch:
+
+```powershell
+Unregister-ScheduledTask -TaskName "LM Studio Local Server" -Confirm:$false
+```
+
+### Don't launch LM Studio from the Start menu
+
+Launching a fresh instance makes LM Studio rewrite its startup config. Open the
+window from the **system tray** instead, which just reveals the running
+service's window and leaves its config alone.
+
+---
+
 ## Install / uninstall the commands
 
 ```powershell
@@ -308,3 +358,4 @@ Open a new terminal afterwards.
 | `status.ps1` | the `localmodels-status` command |
 | `Install.ps1` | wires both into your PowerShell profile (idempotent) |
 | `setup/Recreate-OpenWebUI.ps1` | rebuilds the Open WebUI container correctly |
+| `setup/Install-LMStudioAutostart.ps1` | the LM Studio logon task (`-Uninstall` to remove) |
