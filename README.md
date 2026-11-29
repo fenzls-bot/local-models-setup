@@ -289,6 +289,40 @@ script, which preserves them.
 
 ---
 
+## Writing config files on Windows: the BOM trap
+
+PowerShell 5.1's `Set-Content -Encoding UTF8` and `Out-File` write a UTF-8
+**BOM** (`EF BB BF`). Node's `JSON.parse` **throws** on a BOM, so any JSON
+config written that way is silently unreadable — the app reports itself as
+unconfigured rather than as corrupt.
+
+This bit twice on 2026-11-29:
+
+| File | Symptom |
+|---|---|
+| this `README.md` | em-dashes rendered as `â€"` after a `-replace` pass |
+| `~/.honcho/config.json` | Honcho reported "isn't configured" — the rotated API key was present and valid the whole time |
+
+Spot it:
+
+```powershell
+# EF BB BF at the front = BOM
+Format-Hex -Path <file> -Count 8
+```
+
+Fix it without touching the content:
+
+```powershell
+$t = [IO.File]::ReadAllText($p)              # strips a BOM on read
+[IO.File]::WriteAllText($p, $t, (New-Object Text.UTF8Encoding $false))
+```
+
+Write JSON with `[IO.File]::WriteAllText`, Python, or Git Bash. Never
+`Set-Content -Encoding UTF8`. Note `Get-Content` without `-Encoding utf8` also
+reads UTF-8 as ANSI, which is what mangled the em-dashes.
+
+---
+
 ## Autostart
 
 Both services start from **logon scheduled tasks**, not the Startup folder or
