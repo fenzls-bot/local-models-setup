@@ -49,15 +49,15 @@ param(
 
   # Without a default, Open WebUI picks whichever model the backend returns
   # first - which is how a 71 GB model that cannot load became the default.
-  [string]$DefaultModel = 'qwen3.5:4b',
+  [string]$DefaultModel = 'qwen/qwen3-30b-a3b',
 
   # Allowlist of LM Studio models exposed in the picker. Empty = expose all.
   # Excludes nvidia/nemotron (deleted) and the nomic embedding model.
   # qwen2.5-14b-instruct-1m is included again now that LM Studio's
   # defaultContextLength.type is 'custom' rather than 'max', which is what
   # made its 1M-context JIT load fail.
-  [string[]]$LmStudioModels = @('qwen/qwen3.8-27b', 'qwen/qwen3-coder-30b',
-                                'qwen2.5-14b-instruct-1m'),
+  [string[]]$LmStudioModels = @('qwen/qwen3-30b-a3b', 'qwen/qwen3-coder-30b',
+                                'qwen/qwen3.8-27b', 'qwen2.5-14b-instruct-1m'),
 
   # Skip the pre-flight backup of $Volume (not recommended).
   [switch]$NoBackup,

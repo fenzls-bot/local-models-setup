@@ -60,14 +60,14 @@ ask -ListTiers
 
 Counter-intuitive, but measured on this machine (warm generation, same prompt):
 
-| Model | Architecture | tok/s |
-|---|---|---|
-| `qwen3-30b-a3b` | **MoE 30B-A3B** | **60.4** |
-| `qwen3-coder-30b` | **MoE 30B-A3B** | 59.2 |
-| `qwen3.5:4b` | dense 4B | 49.7 |
-| `qwen3.8-27b` | dense 27B | 23.2 |
-| `qwen2.5-14b` | dense 14B | 23.1 |
-| `qwen3.8:latest` | dense ~17 GB | 14.2 |
+| Model | Architecture | tok/s | |
+|---|---|---|---|
+| `qwen3-30b-a3b` | **MoE 30B-A3B** | **60.4** | |
+| `qwen3-coder-30b` | **MoE 30B-A3B** | 59.2 | |
+| `qwen3.5:4b` | dense 4B | 49.7 | |
+| `qwen3.8-27b` | dense 27B | 23.2 | |
+| `qwen2.5-14b` | dense 14B | 23.1 | |
+| `qwen3.8:latest` | dense ~17 GB | 14.2 | *(deleted — slowest, unused)* |
 
 The unified memory is roomy but **bandwidth-bound** (~8000 MT/s). A dense model
 streams every parameter for every token and hits that wall. A sparse MoE with
@@ -329,14 +329,14 @@ exposed (`routers/openai.py`). Everything in the picker now actually works:
 
 | Model | Backend | Note |
 |---|---|---|
-| **qwen3.5:4b** (default) | Ollama | ~1-2 s, the easy-question model |
-| qwen3.8:latest | Ollama | 17 GB |
-| qwen/qwen3.8-27b | LM Studio | JIT load verified |
-| qwen/qwen3-coder-30b | LM Studio | JIT load verified |
-| qwen2.5-14b-instruct-1m | LM Studio | JIT load verified since the context fix |
+| **qwen/qwen3-30b-a3b** (default) | LM Studio | MoE, fastest and most capable |
+| qwen/qwen3-coder-30b | LM Studio | MoE, code |
+| qwen/qwen3.8-27b | LM Studio | dense, slow - kept for comparison |
+| qwen2.5-14b-instruct-1m | LM Studio | JIT works since the context fix |
+| qwen3.5:4b | Ollama | Ollama models are always exposed |
 
-Not exposed: `nvidia/nemotron-3.5-super-vl` (deleted) and
-`text-embedding-nomic-embed-text-v1.5` (not a chat model).
+Not exposed: `text-embedding-nomic-embed-text-v1.5` (not a chat model).
+`nvidia/nemotron-3.5-super-vl` and `qwen3.8:latest` were deleted outright.
 
 Change either value from Admin Settings in the UI, or re-run the recreate
 script, which preserves them.
