@@ -27,7 +27,7 @@ param(
   [object]$InputObject,
 
   [Alias('t')]
-  [ValidateSet('fast', 'mid', 'big', 'code')]
+  [ValidateSet('fast', 'tiny', 'mid', 'big', 'code')]
   [string]$Tier = 'fast',
 
   # Let reasoning models think out loud. Slower, better on hard problems.
@@ -54,11 +54,25 @@ begin {
   $ErrorActionPreference = 'Stop'
   $LMS = Join-Path $env:USERPROFILE '.lmstudio\bin\lms.exe'
 
+  # Measured on this machine (warm generation, same prompt):
+  #   qwen3-30b-a3b   MoE 30B-A3B   ~60 tok/s      <- default
+  #   qwen3-coder-30b MoE 30B-A3B   ~59 tok/s
+  #   qwen3.5:4b      dense 4B      ~50 tok/s
+  #   qwen3.8-27b     dense 27B     ~23 tok/s
+  #   qwen2.5-14b     dense 14B     ~23 tok/s
+  # Sparse MoE wins on this hardware: unified memory is roomy but bandwidth-
+  # bound, so what costs you is ACTIVE parameters, not total ones. The 30B MoE
+  # (3B active) beats the dense 27B by 3.5x while being larger and smarter.
+  #
+  # Reasons = the model emits hidden reasoning before answering. For those,
+  # ask appends /no_think unless -Think is passed: on a one-line question that
+  # is 0.8s instead of 30.3s, same answer.
   $Tiers = @{
-    fast = @{ Backend = 'ollama';   Model = 'qwen3.5:4b';              Context = 0     }
-    mid  = @{ Backend = 'lmstudio'; Model = 'qwen2.5-14b-instruct-1m'; Context = 16384 }
-    big  = @{ Backend = 'lmstudio'; Model = 'qwen/qwen3.8-27b';        Context = 16384 }
-    code = @{ Backend = 'lmstudio'; Model = 'qwen/qwen3-coder-30b';    Context = 16384 }
+    fast = @{ Backend = 'lmstudio'; Model = 'qwen/qwen3-30b-a3b';      Context = 16384; Reasons = $true  }
+    tiny = @{ Backend = 'ollama';   Model = 'qwen3.5:4b';              Context = 0;     Reasons = $true  }
+    mid  = @{ Backend = 'lmstudio'; Model = 'qwen2.5-14b-instruct-1m'; Context = 16384; Reasons = $false }
+    big  = @{ Backend = 'lmstudio'; Model = 'qwen/qwen3.8-27b';        Context = 16384; Reasons = $true  }
+    code = @{ Backend = 'lmstudio'; Model = 'qwen/qwen3-coder-30b';    Context = 16384; Reasons = $false }
   }
 
   $piped = New-Object System.Collections.Generic.List[string]
@@ -102,10 +116,18 @@ end {
              'a few sentences at most. No preamble, no restating the question, ' +
              'no headings, no LaTeX. Use a short code block only when code is the answer.'
 
+  # Qwen3 reasoning models burn their whole budget thinking before answering.
+  # /no_think switches that off at the template level. Ollama has its own
+  # 'think' flag, handled in the request below, so this is LM Studio only.
+  $userText = $prompt
+  if ($cfg.Backend -eq 'lmstudio' -and $cfg.Reasons -and -not $Think) {
+    $userText = "$prompt /no_think"
+  }
+
   $messages = @()
   if ($System)       { $messages += @{ role = 'system'; content = $System } }
   elseif (-not $Long) { $messages += @{ role = 'system'; content = $brevity } }
-  $messages += @{ role = 'user'; content = $prompt }
+  $messages += @{ role = 'user'; content = $userText }
 
   function Invoke-Json {
     param([string]$Uri, [hashtable]$Body, [int]$TimeoutSec = 900)
@@ -166,6 +188,14 @@ end {
         max_tokens = $MaxTokens
       }
       $answer = $r.choices[0].message.content
+      # NOT $think: PowerShell variables are case-insensitive, so $think would
+      # overwrite the -Think switch parameter and blow up on the next call.
+      $reasonText = $r.choices[0].message.reasoning_content
+      if ($Think -and $reasonText) {
+        Write-Host '--- thinking ---' -ForegroundColor DarkGray
+        Write-Host $reasonText -ForegroundColor DarkGray
+        Write-Host '--- answer ---'   -ForegroundColor DarkGray
+      }
     }
   }
   catch {

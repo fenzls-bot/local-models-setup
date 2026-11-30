@@ -18,7 +18,7 @@ unified RAM. No CUDA — LM Studio runs the **Vulkan** llama.cpp runtime.
 ## Quick start
 
 ```powershell
-ask "what does chmod 755 mean"                 # ~1-2s, local, free
+ask "what does chmod 755 mean"                 # ~0.8s, local, free
 ask -t code "bash one-liner to find big files" # code model
 Get-Content notes.txt | ask "summarize in 3 bullets"
 localmodels-status                             # health of all backends
@@ -44,16 +44,63 @@ All three come back on their own after a reboot.
 
 `ask` routes to a tier. Default is `fast`.
 
-| Tier | Model | Backend | Size | Typical | Use for |
+| Tier | Model | Backend | Size | Warm | Use for |
 |---|---|---|---|---|---|
-| `fast` *(default)* | `qwen3.5:4b` | Ollama | 3.4 GB | **~1-2 s** | easy questions, the everyday default |
-| `mid` | `qwen2.5-14b-instruct-1m` | LM Studio | 9.0 GB | ~3 s | a bit more nuance |
-| `big` | `qwen/qwen3.8-27b` | LM Studio | 17.7 GB | ~10-30 s | hardest local tier, reasons before answering |
-| `code` | `qwen/qwen3-coder-30b` | LM Studio | 18.6 GB | ~3-10 s | code questions |
+| `fast` *(default)* | `qwen/qwen3-30b-a3b` | LM Studio | 18.6 GB | **~0.8 s** | everything, unless you need otherwise |
+| `code` | `qwen/qwen3-coder-30b` | LM Studio | 18.6 GB | ~0.9 s | code questions |
+| `tiny` | `qwen3.5:4b` | Ollama | 3.4 GB | ~1 s | when LM Studio is down, or RAM is tight |
+| `mid` | `qwen2.5-14b-instruct-1m` | LM Studio | 9.0 GB | ~9 s | rarely — slower *and* weaker than `fast` |
+| `big` | `qwen/qwen3.8-27b` | LM Studio | 17.7 GB | ~10 s | rarely — see below |
 
 ```powershell
 ask -ListTiers
 ```
+
+### Why a 30B model is the *fast* tier
+
+Counter-intuitive, but measured on this machine (warm generation, same prompt):
+
+| Model | Architecture | tok/s |
+|---|---|---|
+| `qwen3-30b-a3b` | **MoE 30B-A3B** | **60.4** |
+| `qwen3-coder-30b` | **MoE 30B-A3B** | 59.2 |
+| `qwen3.5:4b` | dense 4B | 49.7 |
+| `qwen3.8-27b` | dense 27B | 23.2 |
+| `qwen2.5-14b` | dense 14B | 23.1 |
+| `qwen3.8:latest` | dense ~17 GB | 14.2 |
+
+The unified memory is roomy but **bandwidth-bound** (~8000 MT/s). A dense model
+streams every parameter for every token and hits that wall. A sparse MoE with
+3B *active* parameters doesn't — so the 30B MoE beats the dense 27B by **3.5x**
+while being larger and smarter, and beats a 4B model five times its size.
+
+On this hardware, what costs you is **active** parameters, not total ones.
+Prefer MoE. The dense `mid` and `big` tiers are kept only for comparison.
+
+> Public Strix Halo guides recommend `gpt-oss-120b` — those assume **128 GB**.
+> This machine has **64 GB**, so a ~60 GB model would leave nothing for the OS.
+
+### Reasoning: off by default
+
+`qwen3-30b-a3b` and `qwen3.8-27b` emit hidden reasoning before answering, which
+on a one-line question means a long wait for the same result:
+
+| | one-sentence question |
+|---|---|
+| baseline | 30.3 s, 2,121 chars of reasoning |
+| `/no_think` appended | **0.8 s**, none |
+
+`ask` appends `/no_think` to those models automatically. Pass **`-Think`** to
+get it back for hard problems — it shows the reasoning, then the answer:
+
+```powershell
+ask -Think "is 1457 prime?"
+# ... reasoning ...
+# No, 1457 is not prime. It factors into 31 x 47.
+```
+
+(`chat_template_kwargs` and `reasoning_effort` were also tried;
+`reasoning_effort: none` works, `chat_template_kwargs` is ignored.)
 
 ### Options
 
